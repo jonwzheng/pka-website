@@ -1,4 +1,4 @@
-"""Build data/pka.sqlite from pKa_Data_Table.xlsx."""
+"""Build data/pka.sqlite from data/pKa_Data_Table.xlsx."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import openpyxl
 from chemistry import SOLVENT_IDS, normalize_acid, pair_structures
 
 ROOT = Path(__file__).resolve().parent
-WORKBOOK = ROOT / "pKa_Data_Table.xlsx"
+WORKBOOK = ROOT / "data" / "pKa_Data_Table.xlsx"
 DATABASE = ROOT / "data" / "pka.sqlite"
 
 _SCHEMA = """

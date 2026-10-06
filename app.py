@@ -416,7 +416,7 @@ def create_catalog() -> Catalog:
     if not DATABASE.is_file():
         from build_db import build
 
-        print("Building the search database from pKa_Data_Table.xlsx …", flush=True)
+        print("Building the search database from data/pKa_Data_Table.xlsx …", flush=True)
         build()
     catalog = Catalog(DATABASE)
     catalog.load()
