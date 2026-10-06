@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acid dissociation constants in dipolar non-hydrogen-bond-donor solvents</title>
+  <meta name="description" content="Search critically evaluated pKa values in dimethyl sulfoxide, acetonitrile, DMF, pyridine, acetone, propylene carbonate, and tetrahydrofuran.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <p class="eyebrow">
+        <a href="https://iupac.org/project/2015-020-2-500/">IUPAC project 2015-020-2-500</a>
+      </p>
+      <h1>
+        <a href="https://doi.org/10.1515/pac-2024-0276">Acid Dissociation Constants in Selected Dipolar non-Hydrogen-Bond-Donor Solvents</a>
+      </h1>
+      <p class="lede">
+        More than 9500 p<i>K</i><sub>a</sub> values in seven dipolar non-hydrogen-bond-donor solvents
+        (dimethyl sulfoxide, acetonitrile, <i>N,N</i>-dimethylformamide, pyridine, acetone,
+        propylene carbonate, and tetrahydrofuran) for close to 5000 acids, critically evaluated
+        from around 800 original works.
+        Dataset:
+        <a href="https://doi.org/10.5281/zenodo.12608876">https://doi.org/10.5281/zenodo.12608876</a>.
+      </p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="search-form" class="search-panel">
+      <div class="field">
+        <label for="identifier">Identifier</label>
+        <input id="identifier" name="identifier" type="text" autocomplete="off" spellcheck="false" placeholder="Name, CAS, SMILES, InChI, InChIKey, or internal ID">
+        <p class="help">A name is matched as text. A SMILES string, InChI, InChIKey, CAS number, or internal ID is matched exactly.</p>
+      </div>
+
+      <fieldset class="structure-box">
+        <legend>Structure</legend>
+        <div class="match-row">
+          <label><input type="radio" name="match" value="exact" checked> Is this structure</label>
+          <label><input type="radio" name="match" value="contains"> Contains this structure</label>
+        </div>
+        <p class="help">Contains uses an RDKit substructure match. Is requires the same structure, checked with RDKit in both directions. Leave the structure blank to search by identifier, solvent, or class only.</p>
+        <label for="structure-text">SMILES or SMARTS</label>
+        <input id="structure-text" name="structure" type="text" autocomplete="off" spellcheck="false" placeholder="Type a structure, or draw it below">
+        <div id="editor-wrap">
+          <iframe id="ketcher-frame" title="Ketcher structure editor" src="ketcher/index.html"></iframe>
+          <p id="editor-status" class="help">Loading the structure editor…</p>
+        </div>
+      </fieldset>
+
+      <div class="filters">
+        <div class="field">
+          <span class="label" id="solvent-label">Solvents</span>
+          <div class="dropdown" id="solvent-dropdown">
+            <button type="button" class="dropdown-button" id="solvent-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="solvent-label">All solvents</button>
+            <div class="dropdown-panel" id="solvent-panel" hidden>
+              <label><input type="checkbox" name="solvent" value="DMSO"> DMSO — dimethyl sulfoxide</label>
+              <label><input type="checkbox" name="solvent" value="MeCN"> MeCN — acetonitrile</label>
+              <label><input type="checkbox" name="solvent" value="DMF"> DMF — N,N-dimethylformamide</label>
+              <label><input type="checkbox" name="solvent" value="Pyridine"> pyridine</label>
+              <label><input type="checkbox" name="solvent" value="Acetone"> acetone</label>
+              <label><input type="checkbox" name="solvent" value="PC"> PC — propylene carbonate</label>
+              <label><input type="checkbox" name="solvent" value="THF"> THF — tetrahydrofuran</label>
+            </div>
+          </div>
+          <p class="help">Leave this empty to include every solvent. Otherwise a row must have a value in at least one selected solvent.</p>
+        </div>
+        <div class="field">
+          <label for="class-main">Main</label>
+          <select id="class-main" name="main"><option value="">All</option></select>
+        </div>
+        <div class="field">
+          <label for="class-l1">L1</label>
+          <select id="class-l1" name="l1"><option value="">All</option></select>
+        </div>
+        <div class="field">
+          <label for="class-l2">L2</label>
+          <select id="class-l2" name="l2"><option value="">All</option></select>
+        </div>
+        <div class="field">
+          <label for="class-l3">L3</label>
+          <select id="class-l3" name="l3"><option value="">All</option></select>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" id="search-button">Search</button>
+        <button type="button" id="clear-button" class="secondary">Clear</button>
+        <p id="db-stats" class="help"></p>
+      </div>
+    </form>
+
+    <section id="results" aria-live="polite">
+      <p class="hint">Enter a search and press Search. The query is sent only then.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>
+        Cite the compilation as Leito, Kaljurand, Piirsalu, Tshepelevitsh, Zheng, Rosés, and Gal,
+        <cite>Pure Appl. Chem.</cite> 2025, 97, 973,
+        <a href="https://doi.org/10.1515/pac-2024-0276">https://doi.org/10.1515/pac-2024-0276</a>.
+        Also cite the original papers for the values you use. The recommended citation cases are in the dataset README.
+      </p>
+      <p>
+        Copyright 2024 International Union of Pure and Applied Chemistry. Reproduced by permission of
+        International Union of Pure and Applied Chemistry under
+        <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>.
+        Please email <a href="mailto:ivo.leito@ut.ee">ivo.leito@ut.ee</a> if you find an error.
+      </p>
+      <p class="muted">Structure editor: <a href="https://lifescience.opensource.epam.com/ketcher/index.html">Ketcher</a> (Apache License 2.0). Structures drawn with RDKit.</p>
+    </div>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
