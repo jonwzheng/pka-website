@@ -771,7 +771,7 @@ function openPkaInfo() {
   const approximate = document.createElement("div");
   approximate.className = "legend-block";
   approximate.append(infoHeading("Approximate uncertainties by label"));
-  approximate.append(paragraph("These are the very approximate estimates published with the original table, through version 1.5.0. Use them when the pooled standard deviations above do not cover the case. The pKa values can be wrong by more than 3 units (in some cases as much as 10 units).", "help"));
+  approximate.append(paragraph("These are the very approximate estimates published with the original table, through version 1.5.0. Use them when the pooled standard deviations above do not cover the case. For Unreliable compounds, the pKa values can be wrong by more than 3 units (in some cases as much as 10 units).", "help"));
   approximate.append(infoTable(
     ["Solvent", "Preferred", "Unlabeled", "Doubtful"],
     labelUncertainty
