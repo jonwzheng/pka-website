@@ -1,6 +1,6 @@
 # pKa search site
 
-A small website for searching `data/pKa_Data_Table.xlsx`. There are no accounts, no database server, and no outside services at runtime. Search runs in one Python process. Structures are drawn with RDKit. The drawing tool is Ketcher, which runs in the browser.
+A small website for searching `data/pKa_Data_Table.xlsx`. There are no accounts, no database server, and no outside services at runtime. Search runs in one Python process, with the RDKit to draw structures and facilitate structure searching. The drawing tool is Ketcher, which runs in the browser.
 
 ## What you need
 
