@@ -5,6 +5,8 @@ Run ./setup.sh once, then ./start.sh. The site listens on port 8000.
 
 from __future__ import annotations
 
+import csv
+import io
 import mimetypes
 import os
 import re
@@ -16,23 +18,33 @@ from pathlib import Path
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("application/wasm", ".wasm")
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
+from openpyxl import Workbook
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.styles import Alignment, Font
+from openpyxl.utils import get_column_letter
 
 from chemistry import (
     SOLVENT_IDS,
     SOLVENT_NAMES,
     SOLVENTS,
     depict,
+    depict_png,
     mol_for_match,
     pair_structures,
     parse_query,
+    png_size,
+    stack_pngs,
     structure_matches,
 )
 
 ROOT = Path(__file__).resolve().parent
 DATABASE = ROOT / "data" / "pka.sqlite"
 STATIC = ROOT / "static"
-PAGE_SIZE = 20
+PAGE_SIZES = (10, 20, 50, 100, 200)
+DEFAULT_PAGE_SIZE = 20
+LABELS = ("unlabeled", "preferred", "doubtful", "unreliable")
+CLASS_KEYS = ("main", "l1", "l2", "l3")
 
 INCHIKEY_RE = re.compile(r"^[A-Z]{14}-[A-Z]{10}-[A-Z]$", re.IGNORECASE)
 CAS_RE = re.compile(r"^\d{2,7}-\d{2}-\d$")
@@ -53,6 +65,17 @@ def _pieces(value: str) -> list[str]:
         if part and part.upper() != "ND" and part not in pieces:
             pieces.append(part)
     return pieces
+
+
+def _reliability(comments: str) -> str:
+    text = comments or ""
+    if re.search(r"\bunreliable\b", text, re.IGNORECASE):
+        return "unreliable"
+    if re.search(r"\bdoubtful\b", text, re.IGNORECASE):
+        return "doubtful"
+    if re.search(r"\bpreferred\b", text, re.IGNORECASE):
+        return "preferred"
+    return "unlabeled"
 
 
 def _inchi_variants(value: str) -> list[str]:
@@ -76,6 +99,7 @@ class Catalog:
         self.measures: dict[int, list[dict]] = {}
         self.refs: dict[str, dict] = {}
         self.classes: list[dict] = []
+        self.legend: list[dict] = []
         self.n_measurements = 0
         self.lock = threading.Lock()
 
@@ -119,6 +143,16 @@ class Catalog:
         refs = {}
         for row in connection.execute("SELECT code, citation, doi FROM refs"):
             refs[row["code"]] = {"citation": row["citation"], "doi": _doi_url(row["doi"])}
+        legend = []
+        try:
+            for row in connection.execute(
+                "SELECT section, code, body FROM legend ORDER BY position"
+            ):
+                legend.append(
+                    {"section": row["section"], "code": row["code"], "body": row["body"]}
+                )
+        except sqlite3.OperationalError:
+            legend = []
         connection.close()
 
         classes = []
@@ -135,6 +169,7 @@ class Catalog:
         self.measures = measures
         self.refs = refs
         self.classes = classes
+        self.legend = legend
         self.n_measurements = n_measurements
         parsed = sum(1 for entry in entries for comp in entry["components"] if comp["mol"] is not None)
         print(
@@ -151,49 +186,63 @@ class Catalog:
             "measurements": self.n_measurements,
             "solvents": list(SOLVENTS),
             "classes": self.classes,
+            "legend": self.legend,
+            "page_sizes": list(PAGE_SIZES),
             "ketcher": (STATIC / "ketcher" / "index.html").is_file(),
         }
 
     def search(self, payload: dict) -> dict:
         started = time.perf_counter()
         page = payload["page"]
+        page_size = payload["page_size"]
         with self.lock:
-            matched = [entry for entry in self.entries if self._accepts(entry, payload)]
-            groups = _group(matched)
+            groups = self._matched_groups(payload)
             total = len(groups)
-            start = (page - 1) * PAGE_SIZE
-            page_groups = groups[start : start + PAGE_SIZE]
-            results, references = self._present(page_groups, payload["solvents"])
+            start = (page - 1) * page_size
+            page_groups = groups[start : start + page_size]
+            results, references = self._present(page_groups, payload)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         measurements = sum(len(group["measurements"]) for group in results)
-        return {
+        response = {
             "total": total,
             "page": page,
-            "page_size": PAGE_SIZE,
+            "page_size": page_size,
             "page_measurements": measurements,
             "elapsed_ms": elapsed_ms,
             "results": results,
             "references": references,
         }
+        return response
 
-    def _accepts(self, entry: dict, payload: dict) -> bool:
-        if payload["main"] and entry["main"] != payload["main"]:
+    def _matched_groups(self, payload: dict) -> list[list[dict]]:
+        matched = []
+        for entry in self.entries:
+            if not self._filters_ok(entry, payload):
+                continue
+            if payload["identifier"] and not self._identifier_match(entry, payload):
+                continue
+            if payload["query_mol"] is not None and not self._structure_match(entry, payload):
+                continue
+            matched.append(entry)
+        return _group(matched)
+
+    def _measurement_visible(self, item: dict, payload: dict) -> bool:
+        if payload["solvents"] and item["solvent"] not in payload["solvents"]:
             return False
-        if payload["l1"] and entry["l1"] != payload["l1"]:
+        labels = payload["labels"]
+        if labels and _reliability(item["comments"]) not in labels:
             return False
-        if payload["l2"] and entry["l2"] != payload["l2"]:
-            return False
-        if payload["l3"] and entry["l3"] != payload["l3"]:
-            return False
-        if payload["solvents"]:
-            wanted = payload["solvents"]
-            measurements = self.measures.get(entry["entry_id"], [])
-            if not any(item["solvent"] in wanted for item in measurements):
+        return True
+
+    def _filters_ok(self, entry: dict, payload: dict) -> bool:
+        for key in CLASS_KEYS:
+            selected = payload[key]
+            if selected and entry[key] not in selected:
                 return False
-        if payload["identifier"] and not self._identifier_match(entry, payload):
-            return False
-        if payload["query_mol"] is not None and not self._structure_match(entry, payload):
-            return False
+        if payload["solvents"] or payload["labels"]:
+            measurements = self.measures.get(entry["entry_id"], [])
+            if not any(self._measurement_visible(item, payload) for item in measurements):
+                return False
         return True
 
     def _identifier_match(self, entry: dict, payload: dict) -> bool:
@@ -237,7 +286,7 @@ class Catalog:
                 return True
         return False
 
-    def _present(self, groups: list[list[dict]], solvents: set[str]) -> tuple[list[dict], dict]:
+    def _present(self, groups: list[list[dict]], payload: dict) -> tuple[list[dict], dict]:
         results = []
         used_refs: dict[str, dict] = {}
         solvent_order = {solvent: index for index, solvent in enumerate(SOLVENT_IDS)}
@@ -262,7 +311,7 @@ class Catalog:
             measurements = []
             for entry in group:
                 for item in self.measures.get(entry["entry_id"], []):
-                    if solvents and item["solvent"] not in solvents:
+                    if not self._measurement_visible(item, payload):
                         continue
                     measurements.append(
                         {
@@ -296,6 +345,57 @@ class Catalog:
                 }
             )
         return results, used_refs
+
+    def export_groups(self, payload: dict, images: bool) -> list[dict]:
+        with self.lock:
+            groups = self._matched_groups(payload)
+            prepared = []
+            for group in groups:
+                prepared.append(self._export_group(group, payload, images))
+            return prepared
+
+    def _export_group(self, group: list[dict], payload: dict, images: bool) -> dict:
+        head = group[0]
+        measurements = []
+        for entry in group:
+            for item in self.measures.get(entry["entry_id"], []):
+                if not self._measurement_visible(item, payload):
+                    continue
+                measurements.append(
+                    {
+                        "solvent": item["solvent"],
+                        "pka": item["pka"],
+                        "ref": item["ref"],
+                        "comments": item["comments"],
+                        "row": entry["entry_id"],
+                    }
+                )
+        solvent_order = {solvent: index for index, solvent in enumerate(SOLVENT_IDS)}
+        measurements.sort(
+            key=lambda item: (solvent_order.get(item["solvent"], 99), item["row"], item["pka"])
+        )
+        smiles_parts = []
+        pngs = []
+        for component in head["components"]:
+            smiles = component["smiles"]
+            if not smiles or smiles.upper() == "ND":
+                continue
+            smiles_parts.append(smiles)
+            if images:
+                png = depict_png(smiles, component["center"] or "")
+                if png:
+                    pngs.append(png)
+        picture = stack_pngs(pngs) if pngs else b""
+        width, height = png_size(picture) if picture else (0, 0)
+        return {
+            "compound": head["compound"],
+            "cas": head["cas"],
+            "smiles": " + ".join(smiles_parts),
+            "png": picture,
+            "png_width": width,
+            "png_height": height,
+            "measurements": measurements,
+        }
 
 
 def _group(entries: list[dict]) -> list[list[dict]]:
@@ -367,17 +467,28 @@ def _parse_request(payload: dict) -> tuple[dict | None, str | None]:
     if not isinstance(solvents, list) or any(item not in SOLVENT_IDS for item in solvents):
         return None, "Unknown solvent."
 
-    def clean_class(name: str) -> str:
-        value = payload.get(name) or ""
-        if not isinstance(value, str):
-            return ""
-        return value.strip()
+    classes = {}
+    for name in CLASS_KEYS:
+        selected = _string_list(payload.get(name))
+        if selected is None:
+            return None, "Unknown compound class."
+        classes[name] = selected
+
+    labels = _string_list(payload.get("labels"), limit=len(LABELS))
+    if labels is None or any(item not in LABELS for item in labels):
+        return None, "Unknown reliability label."
 
     try:
         page = int(payload.get("page") or 1)
     except (TypeError, ValueError):
         page = 1
     page = max(1, page)
+    try:
+        page_size = int(payload.get("page_size") or DEFAULT_PAGE_SIZE)
+    except (TypeError, ValueError):
+        page_size = DEFAULT_PAGE_SIZE
+    if page_size not in PAGE_SIZES:
+        page_size = DEFAULT_PAGE_SIZE
 
     identifier_kind, identifier_mol = _classify_identifier(identifier)
     if identifier_kind == "name" and identifier and len(identifier) < 2:
@@ -392,8 +503,19 @@ def _parse_request(payload: dict) -> tuple[dict | None, str | None]:
         if query_mol is None:
             structure = ""
 
-    if not any((identifier, structure, solvents, clean_class("main"), clean_class("l1"), clean_class("l2"), clean_class("l3"))):
-        return None, "Enter a name or identifier, a structure, a solvent, or a compound class."
+    if not any(
+        (
+            identifier,
+            structure,
+            solvents,
+            classes["main"],
+            classes["l1"],
+            classes["l2"],
+            classes["l3"],
+            labels,
+        )
+    ):
+        return None, "Enter a name or identifier, a structure, a solvent, a compound class, or a reliability label."
 
     return {
         "identifier": identifier,
@@ -404,12 +526,39 @@ def _parse_request(payload: dict) -> tuple[dict | None, str | None]:
         "query_kind": query_kind,
         "match": match,
         "solvents": set(solvents),
-        "main": clean_class("main"),
-        "l1": clean_class("l1"),
-        "l2": clean_class("l2"),
-        "l3": clean_class("l3"),
+        "main": classes["main"],
+        "l1": classes["l1"],
+        "l2": classes["l2"],
+        "l3": classes["l3"],
+        "labels": set(labels),
         "page": page,
+        "page_size": page_size,
     }, None
+
+
+def _string_list(value, limit: int = 40) -> list[str] | None:
+    if value is None or value == "":
+        return []
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, list):
+        items = value
+    else:
+        return None
+    cleaned = []
+    for item in items:
+        if not isinstance(item, str):
+            return None
+        text = item.strip()
+        if not text:
+            continue
+        if len(text) > 200:
+            return None
+        if text not in cleaned:
+            cleaned.append(text)
+    if len(cleaned) > limit:
+        return None
+    return cleaned
 
 
 def create_catalog() -> Catalog:
@@ -450,6 +599,118 @@ def search():
     if error:
         return jsonify(error=error), 400
     return jsonify(get_catalog().search(parsed))
+
+
+@app.post("/api/export")
+def export_results():
+    payload = request.get_json(silent=True) or {}
+    parsed, error = _parse_request(payload)
+    if error:
+        return jsonify(error=error), 400
+    kind = payload.get("file")
+    if kind not in ("csv", "xlsx"):
+        return jsonify(error="Choose a CSV or Excel file."), 400
+    images = bool(payload.get("images"))
+    groups = get_catalog().export_groups(parsed, images)
+    if not groups:
+        return jsonify(error="Nothing to export."), 400
+    if kind == "csv":
+        body = io.BytesIO(_csv_bytes(groups, images))
+        download = "pka-results.csv"
+        mimetype = "text/csv; charset=utf-8"
+    else:
+        body = _xlsx_bytes(groups, images)
+        download = "pka-results.xlsx"
+        mimetype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return send_file(body, as_attachment=True, download_name=download, mimetype=mimetype)
+
+
+def _export_headers(images: bool) -> list[str]:
+    headers = ["Compound", "CAS"]
+    if images:
+        headers.append("SMILES")
+    headers.extend(["Solvent", "pKa", "Reference", "Comments", "Row"])
+    return headers
+
+
+def _export_lines(groups: list[dict], images: bool) -> list[list]:
+    lines = []
+    for group in groups:
+        measurements = group["measurements"] or [None]
+        for measurement in measurements:
+            row = [group["compound"], group["cas"]]
+            if images:
+                row.append(group["smiles"])
+            if measurement is None:
+                row.extend(["", "", "", "", ""])
+            else:
+                row.extend(
+                    [
+                        measurement["solvent"],
+                        measurement["pka"],
+                        measurement["ref"],
+                        measurement["comments"],
+                        measurement["row"],
+                    ]
+                )
+            lines.append(row)
+    return lines
+
+
+def _csv_bytes(groups: list[dict], images: bool) -> bytes:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(_export_headers(images))
+    writer.writerows(_export_lines(groups, images))
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def _xlsx_bytes(groups: list[dict], images: bool) -> io.BytesIO:
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Results"
+    headers = (["Structure"] if images else []) + _export_headers(images)
+    sheet.append(headers)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(headers))}1"
+    buffers = []
+    excel_row = 2
+    for group in groups:
+        lines = _export_lines([group], images)
+        start = excel_row
+        for line in lines:
+            sheet.append(([""] if images else []) + line)
+            for cell in sheet[excel_row]:
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
+            excel_row += 1
+        end = excel_row - 1
+        if images and group["png"]:
+            buffer = io.BytesIO(group["png"])
+            buffers.append(buffer)
+            picture = XLImage(buffer)
+            picture.width = group["png_width"] or 280
+            picture.height = group["png_height"] or 190
+            sheet.add_image(picture, f"A{start}")
+            span = max(1, end - start + 1)
+            points = picture.height * 72 / 96 + 8
+            each = max(18, points / span)
+            for row_number in range(start, end + 1):
+                sheet.row_dimensions[row_number].height = each
+            if span > 1:
+                sheet.merge_cells(start_row=start, start_column=1, end_row=end, end_column=1)
+    widths = ([42] if images else []) + [36, 18]
+    if images:
+        widths.append(46)
+    widths.extend([14, 12, 24, 42, 10])
+    for index, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    out = io.BytesIO()
+    book.save(out)
+    out.seek(0)
+    return out
 
 
 @app.errorhandler(404)

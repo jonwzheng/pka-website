@@ -31,23 +31,22 @@
     <form id="search-form" class="search-panel">
       <div class="field">
         <label for="identifier">Identifier</label>
-        <input id="identifier" name="identifier" type="text" autocomplete="off" spellcheck="false" placeholder="Name, CAS, SMILES, InChI, InChIKey, or internal ID">
-        <p class="help">A name is matched as text. A SMILES string, InChI, InChIKey, CAS number, or internal ID is matched exactly.</p>
+        <input id="identifier" name="identifier" type="text" autocomplete="off" spellcheck="false" placeholder="Name, CAS, InChI, InChIKey, or Internal ID">
       </div>
 
       <fieldset class="structure-box">
         <legend>Structure</legend>
+        <label for="structure-text">SMILES or SMARTS</label>
+        <input id="structure-text" name="structure" type="text" autocomplete="off" spellcheck="false" placeholder="Type a structure, or draw it below">
+        <div id="editor-wrap">
+          <iframe id="ketcher-frame" title="Ketcher structure editor" src="ketcher/index.html?hiddenControls=miew,reaction-plus,arrows,reaction-mapping-tools,shapes,shape-ellipse,shape-rectangle,shape-line,rgroup,rgroup-label,rgroup-fragment,rgroup-attpoints,sgroup,text,images,create-monomer&amp;disableMacromoleculesEditor=true"></iframe>
+          <p id="editor-status" class="help">Loading the structure editor…</p>
+        </div>
         <div class="match-row">
           <label><input type="radio" name="match" value="exact" checked> Is this structure</label>
           <label><input type="radio" name="match" value="contains"> Contains this structure</label>
         </div>
-        <p class="help">Contains uses an RDKit substructure match. Is requires the same structure, checked with RDKit in both directions. Leave the structure blank to search by identifier, solvent, or class only.</p>
-        <label for="structure-text">SMILES or SMARTS</label>
-        <input id="structure-text" name="structure" type="text" autocomplete="off" spellcheck="false" placeholder="Type a structure, or draw it below">
-        <div id="editor-wrap">
-          <iframe id="ketcher-frame" title="Ketcher structure editor" src="ketcher/index.html"></iframe>
-          <p id="editor-status" class="help">Loading the structure editor…</p>
-        </div>
+        <p class="help">"Contains" uses an RDKit substructure match. "Is" requires the same structure, checked with RDKit. Leave the structure blank to search by identifier, solvent, or class only.</p>
       </fieldset>
 
       <div class="filters">
@@ -65,35 +64,78 @@
               <label><input type="checkbox" name="solvent" value="THF"> THF — tetrahydrofuran</label>
             </div>
           </div>
-          <p class="help">Leave this empty to include every solvent. Otherwise a row must have a value in at least one selected solvent.</p>
+          <p class="help">Leave this empty to include every solvent.</p>
         </div>
+
         <div class="field">
-          <label for="class-main">Main</label>
-          <select id="class-main" name="main"><option value="">All</option></select>
+          <span class="label" id="label-label">Reliability</span>
+          <div class="dropdown" id="label-dropdown">
+            <button type="button" class="dropdown-button" id="label-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="label-label">All values</button>
+            <div class="dropdown-panel" id="label-panel" hidden>
+              <label><input type="checkbox" name="label" value="unlabeled"> Unlabeled</label>
+              <label><input type="checkbox" name="label" value="preferred"> Preferred</label>
+              <label><input type="checkbox" name="label" value="doubtful"> Doubtful</label>
+              <label><input type="checkbox" name="label" value="unreliable"> Unreliable</label>
+            </div>
+          </div>
+          <p class="help">Leave this empty to include every value.</p>
         </div>
+
         <div class="field">
-          <label for="class-l1">L1</label>
-          <select id="class-l1" name="l1"><option value="">All</option></select>
+          <span class="label" id="class-main-label">Acid center</span>
+          <div class="dropdown" id="class-main-dropdown">
+            <button type="button" class="dropdown-button" id="class-main-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="class-main-label">All acid centers</button>
+            <div class="dropdown-panel" id="class-main-panel" hidden></div>
+          </div>
+          <p class="help">The acidic group. Choose any number, or leave empty to include every acid center.</p>
         </div>
+
         <div class="field">
-          <label for="class-l2">L2</label>
-          <select id="class-l2" name="l2"><option value="">All</option></select>
+          <span class="label" id="class-l1-label">Compound class</span>
+          <div class="dropdown" id="class-l1-dropdown">
+            <button type="button" class="dropdown-button" id="class-l1-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="class-l1-label">All compound classes</button>
+            <div class="dropdown-panel" id="class-l1-panel" hidden></div>
+          </div>
+          <p class="help">The class within that acid center, such as carboxylic acid, phenol, alcohol, or sulfonamide. Choose any number, or leave empty to include every class.</p>
         </div>
+
         <div class="field">
-          <label for="class-l3">L3</label>
-          <select id="class-l3" name="l3"><option value="">All</option></select>
+          <span class="label" id="class-l2-label">Subclass 1</span>
+          <div class="dropdown" id="class-l2-dropdown">
+            <button type="button" class="dropdown-button" id="class-l2-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="class-l2-label">All of subclass 1</button>
+            <div class="dropdown-panel" id="class-l2-panel" hidden></div>
+          </div>
+          <p class="help">A finer division of the compound class, such as aliphatic, aromatic, benzoic, or phenol. Choose any number, or leave empty to include every subclass.</p>
+        </div>
+
+        <div class="field">
+          <span class="label" id="class-l3-label">Subclass 2</span>
+          <div class="dropdown" id="class-l3-dropdown">
+            <button type="button" class="dropdown-button" id="class-l3-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="class-l3-label">All of subclass 2</button>
+            <div class="dropdown-panel" id="class-l3-panel" hidden></div>
+          </div>
+          <p class="help">The finest division, such as halogeno, nitro, or alkyl. Choose any number, or leave empty to include every subclass.</p>
         </div>
       </div>
 
       <div class="actions">
         <button type="submit" id="search-button">Search</button>
         <button type="button" id="clear-button" class="secondary">Clear</button>
+        <label class="page-size" for="page-size">Per page
+          <select id="page-size" name="page_size">
+            <option value="10">10</option>
+            <option value="20" selected>20</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+            <option value="200">200</option>
+          </select>
+        </label>
         <p id="db-stats" class="help"></p>
       </div>
     </form>
 
     <section id="results" aria-live="polite">
-      <p class="hint">Enter a search and press Search. The query is sent only then.</p>
+      <p class="hint">Enter a structure identifier and press Search.</p>
     </section>
   </main>
 
@@ -114,6 +156,56 @@
       <p class="muted">Structure editor: <a href="https://lifescience.opensource.epam.com/ketcher/index.html">Ketcher</a> (Apache License 2.0). Structures drawn with RDKit.</p>
     </div>
   </footer>
+
+  <dialog id="legend-dialog">
+    <div class="dialog-head">
+      <h2>Comment abbreviations</h2>
+      <form method="dialog"><button type="submit" class="secondary">Close</button></form>
+    </div>
+    <div id="legend-body"></div>
+  </dialog>
+
+  <dialog id="pka-dialog">
+    <div class="dialog-head">
+      <h2>p<i>K</i><sub>a</sub> labels and uncertainty</h2>
+      <form method="dialog"><button type="submit" class="secondary">Close</button></form>
+    </div>
+    <div id="pka-dialog-body"></div>
+  </dialog>
+
+  <dialog id="structure-dialog">
+    <div class="dialog-head">
+      <h2 id="structure-dialog-title">Structure</h2>
+      <div class="dialog-actions">
+        <button type="button" id="structure-save-png" class="secondary">Save PNG</button>
+        <button type="button" id="structure-save-svg" class="secondary">Save SVG</button>
+        <form method="dialog"><button type="submit" class="secondary">Close</button></form>
+      </div>
+    </div>
+    <div id="structure-dialog-body"></div>
+  </dialog>
+
+  <dialog id="export-dialog">
+    <form id="export-form">
+      <div class="dialog-head">
+        <h2>Export results</h2>
+      </div>
+      <p class="help">Downloads every match of the current search, not only this page. The file has the compound, CAS number, solvent, p<i>K</i><sub>a</sub>, reference, comments, and row.</p>
+      <div class="choice-row">
+        <label><input type="radio" name="export-file" value="csv" checked> CSV</label>
+        <label><input type="radio" name="export-file" value="xlsx"> Excel</label>
+      </div>
+      <label class="check-line"><input type="checkbox" id="export-images" checked> Include structures</label>
+      <p class="help">Excel embeds the drawing. A CSV file includes the SMILES string instead of a picture.</p>
+      <div class="actions">
+        <button type="submit" id="export-download">Download</button>
+        <button type="button" class="secondary" id="export-cancel">Cancel</button>
+      </div>
+      <p id="export-status" class="help"></p>
+    </form>
+  </dialog>
+
+  <p id="toast" class="toast" hidden></p>
   <script src="app.js"></script>
 </body>
 </html>

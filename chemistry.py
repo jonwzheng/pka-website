@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
+from io import BytesIO
 
+from PIL import Image
 from rdkit import Chem
 from rdkit import RDLogger
 from rdkit.Chem.Draw import rdMolDraw2D
@@ -240,23 +242,35 @@ def _highlight_indices(mol: Chem.Mol, center: str) -> list[int]:
     return [atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomMapNum() in wanted]
 
 
-@lru_cache(maxsize=4096)
-def depict(smiles: str, center: str) -> str | None:
+def _prepare_drawing(smiles: str, center: str):
     if not smiles or smiles.strip().upper() == "ND":
-        return None
+        return None, [], {}
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
-        return None
+        return None, [], {}
     highlight = _highlight_indices(mol, center)
     for atom in mol.GetAtoms():
         atom.SetAtomMapNum(0)
+    colors = {index: _HIGHLIGHT for index in highlight}
+    return mol, highlight, colors
 
-    drawer = rdMolDraw2D.MolDraw2DSVG(340, 230)
+
+def _style_drawer(drawer, clear_background: bool) -> None:
     options = drawer.drawOptions()
     options.bondLineWidth = 2.0
     options.padding = 0.10
-    options.clearBackground = False
-    colors = {index: _HIGHLIGHT for index in highlight}
+    options.clearBackground = clear_background
+    if clear_background:
+        options.backgroundColour = (1, 1, 1)
+
+
+@lru_cache(maxsize=4096)
+def depict(smiles: str, center: str) -> str | None:
+    mol, highlight, colors = _prepare_drawing(smiles, center)
+    if mol is None:
+        return None
+    drawer = rdMolDraw2D.MolDraw2DSVG(340, 230)
+    _style_drawer(drawer, clear_background=False)
     radii = {index: 0.45 for index in highlight}
     drawer.DrawMolecule(
         mol,
@@ -268,3 +282,51 @@ def depict(smiles: str, center: str) -> str | None:
     svg = drawer.GetDrawingText()
     svg = re.sub(r"<\?xml[^>]*\?>", "", svg).strip()
     return svg
+
+
+@lru_cache(maxsize=4096)
+def depict_png(smiles: str, center: str) -> bytes | None:
+    mol, highlight, colors = _prepare_drawing(smiles, center)
+    if mol is None:
+        return None
+    drawer = rdMolDraw2D.MolDraw2DCairo(280, 190)
+    _style_drawer(drawer, clear_background=True)
+    radii = {index: 0.45 for index in highlight}
+    drawer.DrawMolecule(
+        mol,
+        highlightAtoms=highlight,
+        highlightAtomColors=colors,
+        highlightAtomRadii=radii,
+    )
+    drawer.FinishDrawing()
+    png = drawer.GetDrawingText()
+    if isinstance(png, str):
+        png = png.encode("latin1")
+    return png or None
+
+
+def png_size(raw: bytes) -> tuple[int, int]:
+    with Image.open(BytesIO(raw)) as image:
+        return image.size
+
+
+def stack_pngs(pngs: list[bytes]) -> bytes:
+    """Place structure drawings one above another on a white background."""
+    images = [Image.open(BytesIO(raw)).convert("RGBA") for raw in pngs if raw]
+    if not images:
+        return b""
+    if len(images) == 1:
+        out = BytesIO()
+        images[0].convert("RGB").save(out, format="PNG")
+        return out.getvalue()
+    gap = 8
+    width = max(image.width for image in images)
+    height = sum(image.height for image in images) + gap * (len(images) - 1)
+    canvas = Image.new("RGB", (width, height), "white")
+    y = 0
+    for image in images:
+        canvas.paste(image, (0, y), image)
+        y += image.height + gap
+    out = BytesIO()
+    canvas.save(out, format="PNG")
+    return out.getvalue()
