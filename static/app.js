@@ -582,6 +582,15 @@ function pkaCell(measurement) {
   const value = document.createElement("div");
   value.className = "pka";
   value.textContent = measurement.pka || "—";
+  if (commentCaution(measurement.comments)) {
+    const mark = document.createElement("span");
+    mark.className = "pka-caution";
+    mark.textContent = "!";
+    mark.title = "This value may be problematic. Read the remarks in the Comments column.";
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", mark.title);
+    value.append(mark);
+  }
   cell.append(value);
   badges(measurement.comments).forEach((name) => {
     const badge = document.createElement("span");
@@ -590,6 +599,30 @@ function pkaCell(measurement) {
     cell.append(badge);
   });
   return cell;
+}
+
+const CAUTION_PHRASES = [
+  "higher than",
+  "lower than",
+  "overall dissociation constant",
+  "pKa1,2",
+  "decomposition",
+  "probably another compound",
+  "approximate",
+  "estimated",
+  "extrapolated",
+  "equal or higher",
+  "equal or lower",
+  "interpolated",
+  "probably erroneus",
+  "probably erroneous",
+].map((phrase) => new RegExp("\\b" + phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i"));
+
+const CAUTION_RANGE = /\b\d+(?:[.,]\d+)?\s+to\s+\d+(?:[.,]\d+)?\b/;
+
+function commentCaution(comments) {
+  const text = comments || "";
+  return CAUTION_RANGE.test(text) || CAUTION_PHRASES.some((pattern) => pattern.test(text));
 }
 
 function badges(comments) {

@@ -120,7 +120,9 @@ def build(workbook: Path = WORKBOOK, database: Path = DATABASE) -> None:
     connection = sqlite3.connect(database)
     connection.executescript(_SCHEMA)
 
-    book = openpyxl.load_workbook(workbook, read_only=False, data_only=False)
+    # data_only reads Excel's cached cell values, so a pKa formula is stored
+    # as the number Excel displays. Number formats still come from the cells.
+    book = openpyxl.load_workbook(workbook, read_only=False, data_only=True)
     _load_entries(connection, book["pKa Data"])
     _load_refs(connection, book["References"])
     _load_legend(connection, book["Comments"])
